@@ -19,6 +19,7 @@ app.use('/api/admin', require('./routes/admin'));
 app.use('/api/users', require('./routes/userRoutes'));
 app.use("/api/packages", require("./routes/packageRoutes"));
 app.use("/api/members", require("./routes/memberRoutes"));
+app.use("/api/course-categories", require("./routes/courseCategoryRoutes"));
 // Serve uploaded images.
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
