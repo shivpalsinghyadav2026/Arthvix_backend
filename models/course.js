@@ -25,10 +25,10 @@ const courseSchema = new mongoose.Schema(
       default: "active"
     },
 
-    packageLevel: {
-      type: String,
-      default: ""
-    }
+   packageLevel: {
+  type: Number,
+  default: 0
+   }
   },
   { timestamps: true }
 );
