@@ -9,6 +9,8 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+
+
 app.get('/', (req, res) => {
   res.json({ message: 'API is running' });
 });
@@ -20,6 +22,7 @@ app.use('/api/users', require('./routes/userRoutes'));
 app.use("/api/packages", require("./routes/packageRoutes"));
 app.use("/api/members", require("./routes/memberRoutes"));
 app.use("/api/course-categories", require("./routes/courseCategoryRoutes"));
+app.use("/api/courses", require("./routes/courseRoutes"));
 // Serve uploaded images.
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
