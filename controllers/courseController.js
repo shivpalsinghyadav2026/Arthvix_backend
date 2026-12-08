@@ -12,11 +12,23 @@ const removeFile = (imagePath) => {
   fs.unlink(path.join(__dirname, "..", imagePath), () => {});
 };
 
+// VALIDATE PACKAGE AMOUNT
+const getPackageAmount = (value) => {
+  if (value === undefined || value === "") return 0;
+
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount) || amount < 0) {
+    return null;
+  }
+
+  return amount;
+};
 
 // ADD COURSE
 exports.addCourse = async (req, res) => {
   try {
-    const { category, courseName, status } = req.body;
+    const { category, courseName, status, packageLevel } = req.body;
 
     if (!category || !courseName || !courseName.trim()) {
       if (req.file) removeFile(`/uploads/${req.file.filename}`);
@@ -24,6 +36,17 @@ exports.addCourse = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Category and course name are required"
+      });
+    }
+
+    const amount = getPackageAmount(packageLevel);
+
+    if (amount === null) {
+      if (req.file) removeFile(`/uploads/${req.file.filename}`);
+
+      return res.status(400).json({
+        success: false,
+        message: "Valid package amount is required"
       });
     }
 
@@ -43,7 +66,7 @@ exports.addCourse = async (req, res) => {
       courseName: courseName.trim(),
       banner: req.file ? `/uploads/${req.file.filename}` : "",
       status: status || "active",
-      packageLevel: ""
+      packageLevel: amount
     });
 
     return res.status(201).json({
@@ -61,7 +84,6 @@ exports.addCourse = async (req, res) => {
     });
   }
 };
-
 
 // GET ALL COURSES
 exports.getAllCourses = async (req, res) => {
@@ -83,7 +105,6 @@ exports.getAllCourses = async (req, res) => {
     });
   }
 };
-
 
 // GET SINGLE COURSE
 exports.getCourseById = async (req, res) => {
@@ -111,11 +132,10 @@ exports.getCourseById = async (req, res) => {
   }
 };
 
-
 // UPDATE COURSE
 exports.updateCourse = async (req, res) => {
   try {
-    const { category, courseName, status } = req.body;
+    const { category, courseName, status, packageLevel } = req.body;
 
     const course = await Course.findById(req.params.id);
 
@@ -146,7 +166,7 @@ exports.updateCourse = async (req, res) => {
 
     // COURSE NAME UPDATE
     if (courseName !== undefined) {
-      if (!courseName.trim()) {
+      if (typeof courseName !== "string" || !courseName.trim()) {
         if (req.file) removeFile(`/uploads/${req.file.filename}`);
 
         return res.status(400).json({
@@ -163,6 +183,22 @@ exports.updateCourse = async (req, res) => {
       course.status = status;
     }
 
+    // PACKAGE AMOUNT UPDATE
+    if (packageLevel !== undefined) {
+      const amount = getPackageAmount(packageLevel);
+
+      if (amount === null) {
+        if (req.file) removeFile(`/uploads/${req.file.filename}`);
+
+        return res.status(400).json({
+          success: false,
+          message: "Valid package amount is required"
+        });
+      }
+
+      course.packageLevel = amount;
+    }
+
     // IMAGE UPDATE
     if (req.file) {
       removeFile(course.banner);
@@ -170,7 +206,6 @@ exports.updateCourse = async (req, res) => {
     }
 
     await course.save();
-
     await course.populate("category", "name");
 
     return res.status(200).json({
@@ -188,7 +223,6 @@ exports.updateCourse = async (req, res) => {
     });
   }
 };
-
 
 // DELETE COURSE
 exports.deleteCourse = async (req, res) => {
