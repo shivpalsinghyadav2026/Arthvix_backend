@@ -1,65 +1,184 @@
+
 const Member = require("../models/member");
 const Package = require("../models/package");
 const User = require("../models/user");
+const jwt = require("jsonwebtoken");
+
 const {
   generateUniqueCode,
   ensureAdminReferral,
 } = require("../utils/referral");
 
-// unique member id like ARB123456
+// Generate unique member ID
 const generateMemberId = async () => {
   for (let i = 0; i < 10; i++) {
     const id = "ARB" + Math.floor(100000 + Math.random() * 900000);
-    if (!(await Member.exists({ memberId: id }))) return id;
+
+    if (!(await Member.exists({ memberId: id }))) {
+      return id;
+    }
   }
+
   throw new Error("Could not generate a unique member id");
 };
 
-// POST /api/members  (admin only)
+
+// ========================================
+// MEMBER LOGIN API
+// POST /api/members/login
+// ========================================
+
+exports.loginMember = async (req, res) => {
+  try {
+    const { phone, password } = req.body;
+
+    if (!phone || !password) {
+      return res.status(400).json({
+        message: "Mobile number and password are required",
+      });
+    }
+
+    if (!/^[0-9]{10}$/.test(phone)) {
+      return res.status(400).json({
+        message: "Please enter a valid 10-digit mobile number",
+      });
+    }
+
+    // Find member using mobile number
+    const member = await Member.findOne({ phone }).select("+password");
+
+    if (!member) {
+      return res.status(401).json({
+        message: "Invalid mobile number or password",
+      });
+    }
+
+    // Compare password
+    const isMatch = await member.comparePassword(password);
+
+    if (!isMatch) {
+      return res.status(401).json({
+        message: "Invalid mobile number or password",
+      });
+    }
+
+    // Check member status
+    if (member.status !== "active") {
+      return res.status(403).json({
+        message: "Your account is inactive. Please contact admin.",
+      });
+    }
+
+    // Generate JWT token
+    const token = jwt.sign(
+      {
+        id: member._id,
+        role: "member",
+      },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: "7d",
+      }
+    );
+
+    return res.status(200).json({
+      message: "Member login successful",
+      token,
+      member: {
+        _id: member._id,
+        memberId: member.memberId,
+        name: member.name,
+        email: member.email,
+        phone: member.phone,
+        state: member.state,
+        referralCode: member.referralCode,
+        package: member.package,
+        status: member.status,
+      },
+    });
+
+  } catch (err) {
+    return res.status(500).json({
+      message: err.message,
+    });
+  }
+};
+
+
+// ========================================
+// ADD MEMBER API
+// POST /api/members
+// ========================================
+
 exports.addMember = async (req, res) => {
   try {
-    const { name, email, phone, state, password, packageId, referralCode } =
-      req.body;
+    const {
+      name,
+      email,
+      phone,
+      state,
+      password,
+      packageId,
+      referralCode,
+    } = req.body;
 
     if (!name || !email || !phone || !state || !password || !packageId) {
-      return res
-        .status(400)
-        .json({ message: "All required fields must be filled" });
+      return res.status(400).json({
+        message: "All required fields must be filled",
+      });
     }
+
     if (!/^[0-9]{10}$/.test(phone)) {
-      return res
-        .status(400)
-        .json({ message: "Phone must be a 10-digit number" });
+      return res.status(400).json({
+        message: "Phone must be a 10-digit number",
+      });
     }
+
     if (password.length < 6) {
-      return res
-        .status(400)
-        .json({ message: "Password must be at least 6 characters" });
+      return res.status(400).json({
+        message: "Password must be at least 6 characters",
+      });
     }
 
     if (await Member.findOne({ email: email.toLowerCase() })) {
-      return res.status(409).json({ message: "Email is already registered" });
+      return res.status(409).json({
+        message: "Email is already registered",
+      });
+    }
+
+    if (await Member.findOne({ phone })) {
+      return res.status(409).json({
+        message: "Mobile number is already registered",
+      });
     }
 
     const pkg = await Package.findById(packageId);
+
     if (!pkg || pkg.status !== "active") {
-      return res
-        .status(400)
-        .json({ message: "Selected package is not available" });
+      return res.status(400).json({
+        message: "Selected package is not available",
+      });
     }
 
     const adminCode = await ensureAdminReferral(req.user);
 
     const code = (referralCode || "").trim().toUpperCase();
+
     let sponsorId = req.user._id;
     let sponsorModel = "user";
     let sponsorName = req.user.name;
 
     if (code && code !== adminCode) {
-      const sponsor = await Member.findOne({ referralCode: code });
+      const sponsor = await Member.findOne({
+        referralCode: code,
+      });
+
       if (!sponsor) {
-        return res.status(400).json({ message: "Invalid referral code" });
+        return res.status(400).json({
+          message: "Invalid referral code",
+        });
       }
+
       sponsorId = sponsor._id;
       sponsorModel = "Member";
       sponsorName = sponsor.name;
@@ -79,32 +198,43 @@ exports.addMember = async (req, res) => {
       paymentMode: "cash",
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       message: "Member added successfully",
       member: {
         id: member._id,
         memberId: member.memberId,
         name: member.name,
         email: member.email,
+        phone: member.phone,
         referralCode: member.referralCode,
         package: pkg.name,
         sponsor: sponsorName,
       },
     });
+
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    return res.status(400).json({
+      message: err.message,
+    });
   }
 };
 
-// GET /api/members?search=...  (admin only)
+
+// ========================================
+// GET ALL MEMBERS API
+// GET /api/members
+// ========================================
+
 exports.getMembers = async (req, res) => {
   try {
     const search = (req.query.search || "").trim();
+
     let filter = {};
 
     if (search) {
       const safe = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const rx = new RegExp(safe, "i");
+
       filter = {
         $or: [
           { name: rx },
@@ -117,39 +247,47 @@ exports.getMembers = async (req, res) => {
     }
 
     const [total, members] = await Promise.all([
-      Member.countDocuments(),
+      Member.countDocuments(filter),
+
       Member.find(filter)
         .populate("package", "name price")
         .sort({ createdAt: -1 })
         .lean(),
     ]);
 
-    // look up sponsors directly, from both collections
     const sponsorIds = [
       ...new Set(
         members
           .map((m) => m.referredBy)
           .filter(Boolean)
-          .map(String),
+          .map(String)
       ),
     ];
+
     const [sponsorUsers, sponsorMembers] = await Promise.all([
       User.find({ _id: { $in: sponsorIds } })
         .select("name referralCode")
         .lean(),
+
       Member.find({ _id: { $in: sponsorIds } })
         .select("name referralCode")
         .lean(),
     ]);
+
     const sponsorMap = {};
+
     [...sponsorUsers, ...sponsorMembers].forEach((s) => {
       sponsorMap[String(s._id)] = s;
     });
 
-    res.json({
+    return res.json({
       total,
+
       members: members.map((m) => {
-        const sponsor = m.referredBy ? sponsorMap[String(m.referredBy)] : null;
+        const sponsor = m.referredBy
+          ? sponsorMap[String(m.referredBy)]
+          : null;
+
         return {
           _id: m._id,
           memberId: m.memberId,
@@ -168,73 +306,128 @@ exports.getMembers = async (req, res) => {
         };
       }),
     });
+
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    return res.status(500).json({
+      message: err.message,
+    });
   }
 };
 
-// PUT /api/members/:id  (admin only) - edit details
+
+// ========================================
+// UPDATE MEMBER API
+// PUT /api/members/:id
+// ========================================
+
 exports.updateMember = async (req, res) => {
   try {
-    const { name, email, phone, state, status, password } = req.body;
+    const {
+      name,
+      email,
+      phone,
+      state,
+      status,
+      password,
+    } = req.body;
 
     const member = await Member.findById(req.params.id);
-    if (!member) return res.status(404).json({ message: "Member not found" });
+
+    if (!member) {
+      return res.status(404).json({
+        message: "Member not found",
+      });
+    }
 
     if (name !== undefined) {
-      if (!name.trim())
-        return res.status(400).json({ message: "Name is required" });
+      if (!name.trim()) {
+        return res.status(400).json({
+          message: "Name is required",
+        });
+      }
+
       member.name = name.trim();
     }
 
     if (email !== undefined) {
       const newEmail = email.trim().toLowerCase();
-      if (!newEmail)
-        return res.status(400).json({ message: "Email is required" });
+
+      if (!newEmail) {
+        return res.status(400).json({
+          message: "Email is required",
+        });
+      }
+
       const taken = await Member.findOne({
         email: newEmail,
         _id: { $ne: member._id },
       });
-      if (taken)
-        return res.status(409).json({ message: "Email is already registered" });
+
+      if (taken) {
+        return res.status(409).json({
+          message: "Email is already registered",
+        });
+      }
+
       member.email = newEmail;
     }
 
     if (phone !== undefined) {
       if (!/^[0-9]{10}$/.test(phone)) {
-        return res
-          .status(400)
-          .json({ message: "Phone must be a 10-digit number" });
+        return res.status(400).json({
+          message: "Phone must be a 10-digit number",
+        });
       }
+
+      const taken = await Member.findOne({
+        phone,
+        _id: { $ne: member._id },
+      });
+
+      if (taken) {
+        return res.status(409).json({
+          message: "Mobile number is already registered",
+        });
+      }
+
       member.phone = phone;
     }
 
     if (state !== undefined) {
-      if (!state.trim())
-        return res.status(400).json({ message: "State is required" });
+      if (!state.trim()) {
+        return res.status(400).json({
+          message: "State is required",
+        });
+      }
+
       member.state = state.trim();
     }
 
     if (status !== undefined) {
       if (!["active", "inactive"].includes(status)) {
-        return res.status(400).json({ message: "Invalid status" });
+        return res.status(400).json({
+          message: "Invalid status",
+        });
       }
+
       member.status = status;
     }
 
     if (password) {
       if (password.length < 6) {
-        return res
-          .status(400)
-          .json({ message: "Password must be at least 6 characters" });
+        return res.status(400).json({
+          message: "Password must be at least 6 characters",
+        });
       }
+
       member.password = password;
     }
 
     await member.save();
 
-    res.json({
+    return res.json({
       message: "Member updated successfully",
+
       member: {
         _id: member._id,
         name: member.name,
@@ -244,21 +437,35 @@ exports.updateMember = async (req, res) => {
         status: member.status,
       },
     });
+
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    return res.status(400).json({
+      message: err.message,
+    });
   }
 };
 
-// DELETE /api/members/:id  (admin only)
+
+// ========================================
+// DELETE MEMBER API
+// DELETE /api/members/:id
+// ========================================
+
 exports.deleteMember = async (req, res) => {
   try {
     const member = await Member.findById(req.params.id);
-    if (!member) return res.status(404).json({ message: "Member not found" });
+
+    if (!member) {
+      return res.status(404).json({
+        message: "Member not found",
+      });
+    }
 
     const downline = await Member.countDocuments({
       referredBy: member._id,
       referredByModel: "Member",
     });
+
     if (downline > 0) {
       return res.status(400).json({
         message: `Cannot delete: ${member.name} has ${downline} member(s) under them`,
@@ -266,50 +473,79 @@ exports.deleteMember = async (req, res) => {
     }
 
     await member.deleteOne();
-    res.json({ message: `${member.name} deleted successfully` });
+
+    return res.json({
+      message: `${member.name} deleted successfully`,
+    });
+
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    return res.status(400).json({
+      message: err.message,
+    });
   }
 };
 
-// PUT /api/members/:id/upgrade  (admin only)
+
+// ========================================
+// UPGRADE MEMBER API
+// PUT /api/members/:id/upgrade
+// ========================================
+
 exports.upgradeMember = async (req, res) => {
   try {
     const { packageId } = req.body;
+
     if (!packageId) {
-      return res.status(400).json({ message: "Please select a package" });
+      return res.status(400).json({
+        message: "Please select a package",
+      });
     }
 
     const member = await Member.findById(req.params.id).populate(
       "package",
-      "name price",
+      "name price"
     );
-    if (!member) return res.status(404).json({ message: "Member not found" });
+
+    if (!member) {
+      return res.status(404).json({
+        message: "Member not found",
+      });
+    }
 
     const newPkg = await Package.findById(packageId);
+
     if (!newPkg || newPkg.status !== "active") {
-      return res
-        .status(400)
-        .json({ message: "Selected package is not available" });
+      return res.status(400).json({
+        message: "Selected package is not available",
+      });
     }
 
-    if (member.package && String(member.package._id) === String(newPkg._id)) {
-      return res
-        .status(400)
-        .json({ message: "Member is already on this package" });
+    if (
+      member.package &&
+      String(member.package._id) === String(newPkg._id)
+    ) {
+      return res.status(400).json({
+        message: "Member is already on this package",
+      });
     }
+
     if (member.package && newPkg.price <= member.package.price) {
-      return res
-        .status(400)
-        .json({ message: "Choose a higher-priced package to upgrade" });
+      return res.status(400).json({
+        message: "Choose a higher-priced package to upgrade",
+      });
     }
 
-    const oldName = member.package ? member.package.name : "-";
+    const oldName = member.package
+      ? member.package.name
+      : "-";
+
     member.package = newPkg._id;
+
     await member.save();
 
-    res.json({
+    return res.json({
       message: `Upgraded from ${oldName} to ${newPkg.name}`,
+
       member: {
         _id: member._id,
         packageId: newPkg._id,
@@ -317,7 +553,10 @@ exports.upgradeMember = async (req, res) => {
         paidAmount: newPkg.price,
       },
     });
+
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    return res.status(400).json({
+      message: err.message,
+    });
   }
 };
