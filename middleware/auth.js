@@ -6,6 +6,7 @@ const Member = require("../models/member");
 const authenticate = async (req, res, next) => {
   try {
     const header = req.headers.authorization || "";
+
     const token = header.startsWith("Bearer ")
       ? header.split(" ")[1]
       : null;
@@ -18,7 +19,10 @@ const authenticate = async (req, res, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // Member token verification
+    // ========================================
+    // MEMBER TOKEN VERIFICATION
+    // ========================================
+
     if (decoded.role === "member") {
       const member = await Member.findById(decoded.id);
 
@@ -34,13 +38,18 @@ const authenticate = async (req, res, next) => {
         });
       }
 
-      req.user = member;
-      req.user.role = "member";
+      req.user = {
+        ...member.toObject(),
+        role: "member"
+      };
 
       return next();
     }
 
-    // Existing User/Admin token verification
+    // ========================================
+    // ADMIN / USER TOKEN VERIFICATION
+    // ========================================
+
     const user = await User.findById(decoded.id);
 
     if (!user) {
@@ -56,23 +65,33 @@ const authenticate = async (req, res, next) => {
     }
 
     req.user = user;
-    next();
+
+    return next();
 
   } catch (err) {
+    console.error("Authentication Error:", err.message);
+
     return res.status(401).json({
       message: "The token is invalid or has expired."
     });
   }
 };
 
-authenticate.requireRole = (...roles) => (req, res, next) => {
-  if (!req.user || !roles.includes(req.user.role)) {
-    return res.status(403).json({
-      message: "You are not authorized to access this resource."
-    });
-  }
+// ========================================
+// ROLE CHECK
+// ========================================
 
-  next();
+authenticate.requireRole = (...roles) => {
+  return (req, res, next) => {
+
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res.status(403).json({
+        message: "You are not authorized to access this resource."
+      });
+    }
+
+    next();
+  };
 };
 
 module.exports = authenticate;
