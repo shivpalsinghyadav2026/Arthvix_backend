@@ -560,3 +560,93 @@ exports.upgradeMember = async (req, res) => {
     });
   }
 };
+
+
+// ========================================
+// MEMBER EDIT PROFILE
+// ========================================
+
+exports.updateMemberProfile = async (req, res) => {
+  try {
+    const { name, email, phone, state, password } = req.body;
+
+    const member = await Member.findById(req.user._id).select("+password");
+
+    if (!member) {
+      return res.status(404).json({
+        message: "Member not found"
+      });
+    }
+
+    if (email && email.toLowerCase().trim() !== member.email) {
+      const existingEmail = await Member.findOne({
+        email: email.toLowerCase().trim(),
+        _id: { $ne: member._id }
+      });
+
+      if (existingEmail) {
+        return res.status(400).json({
+          message: "Email already registered"
+        });
+      }
+
+      member.email = email;
+    }
+
+    if (phone && phone !== member.phone) {
+      if (!/^[0-9]{10}$/.test(phone)) {
+        return res.status(400).json({
+          message: "Enter a valid 10-digit phone number"
+        });
+      }
+
+      const existingPhone = await Member.findOne({
+        phone,
+        _id: { $ne: member._id }
+      });
+
+      if (existingPhone) {
+        return res.status(400).json({
+          message: "Phone number already registered"
+        });
+      }
+
+      member.phone = phone;
+    }
+
+    if (name !== undefined) member.name = name;
+    if (state !== undefined) member.state = state;
+
+    if (password) {
+      if (password.length < 6) {
+        return res.status(400).json({
+          message: "Password must be at least 6 characters"
+        });
+      }
+
+      member.password = password;
+    }
+
+    await member.save();
+
+    res.status(200).json({
+      message: "Profile updated successfully",
+      member: {
+        _id: member._id,
+        memberId: member.memberId,
+        name: member.name,
+        email: member.email,
+        phone: member.phone,
+        state: member.state,
+        referralCode: member.referralCode,
+        package: member.package,
+        status: member.status
+      }
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      message: error.message
+    });
+  }
+};
