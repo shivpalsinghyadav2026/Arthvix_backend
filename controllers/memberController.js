@@ -44,7 +44,6 @@ exports.loginMember = async (req, res) => {
       });
     }
 
-    // Find member using mobile number
     const member = await Member.findOne({ phone }).select("+password");
 
     if (!member) {
@@ -53,7 +52,6 @@ exports.loginMember = async (req, res) => {
       });
     }
 
-    // Compare password
     const isMatch = await member.comparePassword(password);
 
     if (!isMatch) {
@@ -62,14 +60,12 @@ exports.loginMember = async (req, res) => {
       });
     }
 
-    // Check member status
     if (member.status !== "active") {
       return res.status(403).json({
         message: "Your account is inactive. Please contact admin.",
       });
     }
 
-    // Generate JWT token
     const token = jwt.sign(
       {
         id: member._id,
@@ -650,6 +646,8 @@ exports.updateMemberProfile = async (req, res) => {
     });
   }
 };
+
+
 // ========================================
 // BANK DETAILS ENCRYPTION
 // ========================================
@@ -680,6 +678,7 @@ const encryptBankValue = (value) => {
   ].join(":");
 };
 
+
 const decryptBankValue = (encryptedValue) => {
   if (!encryptedValue) return "";
 
@@ -707,6 +706,7 @@ const decryptBankValue = (encryptedValue) => {
   return decrypted.toString("utf8");
 };
 
+
 // ========================================
 // GET MEMBER BANK DETAILS
 // GET /api/members/bank-details
@@ -715,7 +715,7 @@ const decryptBankValue = (encryptedValue) => {
 exports.getMemberBankDetails = async (req, res) => {
   try {
     const member = await Member.findById(req.user._id).select(
-      "bankDetails"
+      "bankDetails +bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted"
     );
 
     if (!member) {
@@ -727,10 +727,12 @@ exports.getMemberBankDetails = async (req, res) => {
 
     const bank = member.bankDetails || {};
 
+    // FULL ACCOUNT NUMBER - NO MASKING
     const accountNumber = decryptBankValue(
       bank.accountNumberEncrypted
     );
 
+    // FULL PAN NUMBER - NO MASKING
     const panNumber = decryptBankValue(
       bank.panNumberEncrypted
     );
@@ -743,13 +745,9 @@ exports.getMemberBankDetails = async (req, res) => {
         accountType: bank.accountType || "savings",
         bankName: bank.bankName || "",
         accountHolderName: bank.accountHolderName || "",
-        accountNumber: accountNumber
-          ? "XXXXXX" + accountNumber.slice(-4)
-          : "",
+        accountNumber: accountNumber,
         ifscCode: bank.ifscCode || "",
-        panNumber: panNumber
-          ? "XXXXX" + panNumber.slice(-4)
-          : "",
+        panNumber: panNumber,
         upiId: bank.upiId || "",
         passbookPhoto: bank.passbookPhoto || "",
         updatedAt: bank.updatedAt || null
