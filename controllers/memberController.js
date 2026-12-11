@@ -902,8 +902,8 @@ exports.getAdminMemberBankDetails = async (req, res) => {
     }
 
     const member = await Member.findById(id).select(
-      "memberId name email phone bankDetails +bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted"
-    );
+  "memberId name email phone bankDetails"
+);
 
     if (!member) {
       return res.status(404).json({
