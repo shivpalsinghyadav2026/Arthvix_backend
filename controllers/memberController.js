@@ -902,7 +902,17 @@ exports.getAdminMemberBankDetails = async (req, res) => {
     }
 
     const member = await Member.findById(id).select(
-  "memberId name email phone bankDetails"
+  "memberId name email phone " +
+  "bankDetails.kycContactNumber " +
+  "bankDetails.accountType " +
+  "bankDetails.bankName " +
+  "bankDetails.accountHolderName " +
+  "bankDetails.ifscCode " +
+  "bankDetails.upiId " +
+  "bankDetails.passbookPhoto " +
+  "bankDetails.updatedAt " +
+  "+bankDetails.accountNumberEncrypted " +
+  "+bankDetails.panNumberEncrypted"
 );
 
     if (!member) {
