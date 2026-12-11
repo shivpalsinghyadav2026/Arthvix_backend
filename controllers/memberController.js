@@ -950,11 +950,12 @@ exports.getAdminMemberBankDetails = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Admin bank details error:", error);
+  console.error("Admin bank details error:", error);
 
-    return res.status(500).json({
-      success: false,
-      message: "Unable to fetch member bank details"
-    });
-  }
+  return res.status(500).json({
+    success: false,
+    message: "Unable to fetch member bank details",
+    error: error.message
+  });
+}
 };
