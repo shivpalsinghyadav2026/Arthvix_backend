@@ -1,4 +1,4 @@
-
+const crypto = require("crypto");
 const Member = require("../models/member");
 const Package = require("../models/package");
 const User = require("../models/user");
@@ -646,6 +646,235 @@ exports.updateMemberProfile = async (req, res) => {
 
   } catch (error) {
     res.status(500).json({
+      message: error.message
+    });
+  }
+};
+// ========================================
+// BANK DETAILS ENCRYPTION
+// ========================================
+
+const encryptBankValue = (value) => {
+  if (!value) return "";
+
+  const key = Buffer.from(process.env.BANK_ENCRYPTION_KEY, "hex");
+
+  if (key.length !== 32) {
+    throw new Error("BANK_ENCRYPTION_KEY must be a 64-character hex key");
+  }
+
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+
+  const encrypted = Buffer.concat([
+    cipher.update(value, "utf8"),
+    cipher.final()
+  ]);
+
+  const authTag = cipher.getAuthTag();
+
+  return [
+    iv.toString("hex"),
+    authTag.toString("hex"),
+    encrypted.toString("hex")
+  ].join(":");
+};
+
+const decryptBankValue = (encryptedValue) => {
+  if (!encryptedValue) return "";
+
+  const key = Buffer.from(process.env.BANK_ENCRYPTION_KEY, "hex");
+
+  if (key.length !== 32) {
+    throw new Error("BANK_ENCRYPTION_KEY must be a 64-character hex key");
+  }
+
+  const [ivHex, authTagHex, encryptedHex] = encryptedValue.split(":");
+
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    key,
+    Buffer.from(ivHex, "hex")
+  );
+
+  decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
+
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(encryptedHex, "hex")),
+    decipher.final()
+  ]);
+
+  return decrypted.toString("utf8");
+};
+
+// ========================================
+// GET MEMBER BANK DETAILS
+// GET /api/members/bank-details
+// ========================================
+
+exports.getMemberBankDetails = async (req, res) => {
+  try {
+    const member = await Member.findById(req.user._id).select(
+      "bankDetails"
+    );
+
+    if (!member) {
+      return res.status(404).json({
+        success: false,
+        message: "Member not found"
+      });
+    }
+
+    const bank = member.bankDetails || {};
+
+    const accountNumber = decryptBankValue(
+      bank.accountNumberEncrypted
+    );
+
+    const panNumber = decryptBankValue(
+      bank.panNumberEncrypted
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Bank details fetched successfully",
+      bankDetails: {
+        kycContactNumber: bank.kycContactNumber || "",
+        accountType: bank.accountType || "savings",
+        bankName: bank.bankName || "",
+        accountHolderName: bank.accountHolderName || "",
+        accountNumber: accountNumber
+          ? "XXXXXX" + accountNumber.slice(-4)
+          : "",
+        ifscCode: bank.ifscCode || "",
+        panNumber: panNumber
+          ? "XXXXX" + panNumber.slice(-4)
+          : "",
+        upiId: bank.upiId || "",
+        passbookPhoto: bank.passbookPhoto || "",
+        updatedAt: bank.updatedAt || null
+      }
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
+
+
+// ========================================
+// SAVE / UPDATE MEMBER BANK DETAILS
+// PUT /api/members/bank-details
+// ========================================
+
+exports.saveMemberBankDetails = async (req, res) => {
+  try {
+    const {
+      kycContactNumber,
+      accountType,
+      bankName,
+      accountHolderName,
+      accountNumber,
+      confirmAccountNumber,
+      ifscCode,
+      panNumber,
+      upiId,
+      passbookPhoto
+    } = req.body;
+
+    if (
+      !kycContactNumber ||
+      !accountType ||
+      !bankName ||
+      !accountHolderName ||
+      !accountNumber ||
+      !confirmAccountNumber ||
+      !ifscCode ||
+      !panNumber
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill all required bank details"
+      });
+    }
+
+    if (!/^[0-9]{10}$/.test(kycContactNumber)) {
+      return res.status(400).json({
+        success: false,
+        message: "KYC contact number must be 10 digits"
+      });
+    }
+
+    if (!["savings", "current"].includes(accountType)) {
+      return res.status(400).json({
+        success: false,
+        message: "Account type must be savings or current"
+      });
+    }
+
+    if (!/^[0-9]{9,18}$/.test(accountNumber)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid account number"
+      });
+    }
+
+    if (accountNumber !== confirmAccountNumber) {
+      return res.status(400).json({
+        success: false,
+        message: "Account numbers do not match"
+      });
+    }
+
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode.toUpperCase())) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid IFSC code"
+      });
+    }
+
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panNumber.toUpperCase())) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid PAN number"
+      });
+    }
+
+    const member = await Member.findById(req.user._id);
+
+    if (!member) {
+      return res.status(404).json({
+        success: false,
+        message: "Member not found"
+      });
+    }
+
+    member.bankDetails = {
+      kycContactNumber,
+      accountType,
+      bankName: bankName.trim(),
+      accountHolderName: accountHolderName.trim(),
+      accountNumberEncrypted: encryptBankValue(accountNumber),
+      ifscCode: ifscCode.toUpperCase(),
+      panNumberEncrypted: encryptBankValue(panNumber.toUpperCase()),
+      upiId: upiId || "",
+      passbookPhoto: passbookPhoto || "",
+      updatedAt: new Date()
+    };
+
+    await member.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Bank details saved successfully"
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
       message: error.message
     });
   }

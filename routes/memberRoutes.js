@@ -8,15 +8,24 @@ const {
   deleteMember,
   upgradeMember,
   loginMember,
-  updateMemberProfile
+  updateMemberProfile,
+  getMemberBankDetails,
+  saveMemberBankDetails
 } = require("../controllers/memberController");
 
 const auth = require("../middleware/auth");
 
-// Public login
+// ========================================
+// PUBLIC MEMBER LOGIN
+// ========================================
+
 router.post("/login", loginMember);
 
-// Member edit profile
+
+// ========================================
+// MEMBER DASHBOARD - EDIT PROFILE
+// ========================================
+
 router.put(
   "/profile",
   auth,
@@ -24,7 +33,32 @@ router.put(
   updateMemberProfile
 );
 
-// Admin only routes
+
+// ========================================
+// MEMBER DASHBOARD - BANK DETAILS
+// ========================================
+
+// Get bank details
+router.get(
+  "/bank-details",
+  auth,
+  auth.requireRole("member"),
+  getMemberBankDetails
+);
+
+// Save / Update bank details
+router.put(
+  "/bank-details",
+  auth,
+  auth.requireRole("member"),
+  saveMemberBankDetails
+);
+
+
+// ========================================
+// ADMIN ONLY ROUTES
+// ========================================
+
 router.use(auth, auth.requireRole("admin"));
 
 router.get("/", getMembers);
@@ -32,5 +66,6 @@ router.post("/", addMember);
 router.put("/:id/upgrade", upgradeMember);
 router.put("/:id", updateMember);
 router.delete("/:id", deleteMember);
+
 
 module.exports = router;
