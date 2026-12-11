@@ -38,7 +38,7 @@ router.put(
 // MEMBER DASHBOARD - BANK DETAILS
 // ========================================
 
-// Get bank details
+// Get own bank details
 router.get(
   "/bank-details",
   auth,
@@ -46,7 +46,7 @@ router.get(
   getMemberBankDetails
 );
 
-// Save / Update bank details
+// Save / Update own bank details
 router.put(
   "/bank-details",
   auth,
@@ -56,15 +56,19 @@ router.put(
 
 
 // ========================================
-// ADMIN ONLY ROUTES
+// ADMIN ONLY - MEMBER MANAGEMENT
 // ========================================
 
 router.use(auth, auth.requireRole("admin"));
 
 router.get("/", getMembers);
+
 router.post("/", addMember);
+
 router.put("/:id/upgrade", upgradeMember);
+
 router.put("/:id", updateMember);
+
 router.delete("/:id", deleteMember);
 
 

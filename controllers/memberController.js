@@ -1,3 +1,4 @@
+
 const crypto = require("crypto");
 const Member = require("../models/member");
 const Package = require("../models/package");
@@ -9,7 +10,10 @@ const {
   ensureAdminReferral,
 } = require("../utils/referral");
 
-// Generate unique member ID
+// ========================================
+// GENERATE UNIQUE MEMBER ID
+// ========================================
+
 const generateMemberId = async () => {
   for (let i = 0; i < 10; i++) {
     const id = "ARB" + Math.floor(100000 + Math.random() * 900000);
@@ -727,12 +731,10 @@ exports.getMemberBankDetails = async (req, res) => {
 
     const bank = member.bankDetails || {};
 
-    // FULL ACCOUNT NUMBER - NO MASKING
     const accountNumber = decryptBankValue(
       bank.accountNumberEncrypted
     );
 
-    // FULL PAN NUMBER - NO MASKING
     const panNumber = decryptBankValue(
       bank.panNumberEncrypted
     );
@@ -874,6 +876,85 @@ exports.saveMemberBankDetails = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message
+    });
+  }
+};
+
+
+// ========================================
+// ADMIN GET MEMBER BANK DETAILS
+// GET /api/admin/members/:id/bank-details
+// ========================================
+
+exports.getAdminMemberBankDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id) {
+      return res.status(400).json({
+        success: false,
+        message: "Member ID is required"
+      });
+    }
+
+    if (!crypto.randomUUID) {
+      // No action needed; compatibility check only.
+    }
+
+    const member = await Member.findById(id).select(
+      "memberId name email phone bankDetails +bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted"
+    );
+
+    if (!member) {
+      return res.status(404).json({
+        success: false,
+        message: "Member not found"
+      });
+    }
+
+    const bank = member.bankDetails || {};
+
+    // Decrypt full account number and PAN number
+    const accountNumber = decryptBankValue(
+      bank.accountNumberEncrypted
+    );
+
+    const panNumber = decryptBankValue(
+      bank.panNumberEncrypted
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Member bank details fetched successfully",
+
+      member: {
+        _id: member._id,
+        memberId: member.memberId || "",
+        name: member.name || "",
+        email: member.email || "",
+        phone: member.phone || ""
+      },
+
+      bankDetails: {
+        kycContactNumber: bank.kycContactNumber || "",
+        accountType: bank.accountType || "",
+        bankName: bank.bankName || "",
+        accountHolderName: bank.accountHolderName || "",
+        accountNumber: accountNumber,
+        ifscCode: bank.ifscCode || "",
+        panNumber: panNumber,
+        upiId: bank.upiId || "",
+        passbookPhoto: bank.passbookPhoto || "",
+        updatedAt: bank.updatedAt || null
+      }
+    });
+
+  } catch (error) {
+    console.error("Admin bank details error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch member bank details"
     });
   }
 };
