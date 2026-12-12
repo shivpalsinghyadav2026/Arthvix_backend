@@ -9,7 +9,7 @@ const {
 } = require("../controllers/adminController");
 
 const {
-  getAdminMemberBankDetails,
+  getAdminAllMemberBankDetails,
 } = require("../controllers/memberController");
 
 const auth = require("../middleware/auth");
@@ -32,12 +32,12 @@ router.get(
   getReferralCode
 );
 
-// ADMIN: FETCH ONE MEMBER'S BANK DETAILS
+// ADMIN: FETCH ALL MEMBERS' BANK DETAILS
 router.get(
-  "/members/:id/bank-details",
+  "/members/bank-details",
   auth,
   auth.requireRole("admin"),
-  getAdminMemberBankDetails
+  getAdminAllMemberBankDetails
 );
 
 module.exports = router;

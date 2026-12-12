@@ -886,86 +886,70 @@ exports.saveMemberBankDetails = async (req, res) => {
 // GET /api/admin/members/:id/bank-details
 // ========================================
 
-exports.getAdminMemberBankDetails = async (req, res) => {
+exports.getAdminAllMemberBankDetails = async (req, res) => {
   try {
-    const { id } = req.params;
+    const members = await Member.find({})
+      .select(
+        "memberId name email phone " +
+        "bankDetails.kycContactNumber " +
+        "bankDetails.accountType " +
+        "bankDetails.bankName " +
+        "bankDetails.accountHolderName " +
+        "bankDetails.ifscCode " +
+        "bankDetails.upiId " +
+        "bankDetails.passbookPhoto " +
+        "bankDetails.updatedAt " +
+        "+bankDetails.accountNumberEncrypted " +
+        "+bankDetails.panNumberEncrypted"
+      )
+      .lean();
 
-    if (!id) {
-      return res.status(400).json({
-        success: false,
-        message: "Member ID is required"
-      });
-    }
+    const bankDetails = members.map((member) => {
+      const bank = member.bankDetails || {};
 
-    if (!crypto.randomUUID) {
-      // No action needed; compatibility check only.
-    }
-
-    const member = await Member.findById(id).select(
-  "memberId name email phone " +
-  "bankDetails.kycContactNumber " +
-  "bankDetails.accountType " +
-  "bankDetails.bankName " +
-  "bankDetails.accountHolderName " +
-  "bankDetails.ifscCode " +
-  "bankDetails.upiId " +
-  "bankDetails.passbookPhoto " +
-  "bankDetails.updatedAt " +
-  "+bankDetails.accountNumberEncrypted " +
-  "+bankDetails.panNumberEncrypted"
-);
-
-    if (!member) {
-      return res.status(404).json({
-        success: false,
-        message: "Member not found"
-      });
-    }
-
-    const bank = member.bankDetails || {};
-
-    // Decrypt full account number and PAN number
-    const accountNumber = decryptBankValue(
-      bank.accountNumberEncrypted
-    );
-
-    const panNumber = decryptBankValue(
-      bank.panNumberEncrypted
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: "Member bank details fetched successfully",
-
-      member: {
-        _id: member._id,
+      return {
         memberId: member.memberId || "",
         name: member.name || "",
         email: member.email || "",
-        phone: member.phone || ""
-      },
+        phone: member.phone || "",
 
-      bankDetails: {
-        kycContactNumber: bank.kycContactNumber || "",
-        accountType: bank.accountType || "",
-        bankName: bank.bankName || "",
-        accountHolderName: bank.accountHolderName || "",
-        accountNumber: accountNumber,
-        ifscCode: bank.ifscCode || "",
-        panNumber: panNumber,
-        upiId: bank.upiId || "",
-        passbookPhoto: bank.passbookPhoto || "",
-        updatedAt: bank.updatedAt || null
-      }
+        bankDetails: {
+          kycContactNumber: bank.kycContactNumber || "",
+          accountType: bank.accountType || "",
+          bankName: bank.bankName || "",
+          accountHolderName: bank.accountHolderName || "",
+
+          accountNumber: decryptBankValue(
+            bank.accountNumberEncrypted
+          ),
+
+          ifscCode: bank.ifscCode || "",
+
+          panNumber: decryptBankValue(
+            bank.panNumberEncrypted
+          ),
+
+          upiId: bank.upiId || "",
+          passbookPhoto: bank.passbookPhoto || "",
+          updatedAt: bank.updatedAt || null
+        }
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "All members bank details fetched successfully",
+      total: bankDetails.length,
+      members: bankDetails
     });
 
   } catch (error) {
-  console.error("Admin bank details error:", error);
+    console.error("Admin all bank details error:", error);
 
-  return res.status(500).json({
-    success: false,
-    message: "Unable to fetch member bank details",
-    error: error.message
-  });
-}
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch all members bank details",
+      error: error.message
+    });
+  }
 };
