@@ -27,6 +27,8 @@ test("rate revisions, concurrent holds, private history, manual payments and ref
   const wallet = () => call(me + "wallet", undefined, a.token);
   const request = (amountPaise, version, status) => call(me + "withdrawals", { amountPaise, version, lastFour: "7890" }, a.token, status);
   const review = (id, action, data, status = 200) => call(base + "withdrawals/" + id, { action, ...data }, admin, status);
+  assert.equal((await wallet()).locked,true);
+  assert.equal((await request(100,0,409)).message,"Paid course required");
   await buy(a.user.id, "a");
   await buy(b.user.id, "b");
   const rates = [12.25,4,2,1,1,0];
@@ -43,6 +45,21 @@ test("rate revisions, concurrent holds, private history, manual payments and ref
     kycStatus: "approved", accountHolderName: "Tester", bankName: "Test Bank",
     ifscCode: "TEST0000001", accountNumberEncrypted: encryptBankValue("1234567890")
   } });
+  assert.equal((await request(100,0,409)).message,"Complete KYC details required");
+  const submit = () => call("/members/bank-details", {
+    kycContactNumber: "9000000001", accountType: "savings", bankName: "Test Bank",
+    accountHolderName: "Tester", ifscCode: "TEST0000001", accountNumber: "1234567890",
+    confirmAccountNumber: "1234567890", panNumber: "ABCDE1234F"
+  }, a.token, 200, "PUT");
+  const kyc = status => call("/admin/members/"+a.user.id+"/kyc/review", {status}, admin, 200,"PUT");
+  await submit();
+  assert.equal((await request(100,0,409)).message,"KYC approval pending");
+  await kyc("rejected");
+  assert.match((await request(100,0,409)).message,/rejected/);
+  await submit();
+  await kyc("approved");
+  assert.equal((await wallet()).blocked,null);
+  assert.equal((await call(me+"income",undefined,a.token)).payoutStatus,"Eligible for review");
   await request(-1, 0, 400);
   await request(2226, 0, 409);
   const results = await Promise.allSettled([request(500,0), request(500,0)]);
@@ -85,8 +102,18 @@ test("rate revisions, concurrent holds, private history, manual payments and ref
   await review(changed.id,"approve",{},409);
   await review(changed.id,"reject",{reason:"Bank changed"});
   assert.equal((await wallet()).wallet.availablePaise,725);
+  const held = await request(100,4);
+  await submit();
+  assert.equal((await review(held.id,"approve",{},409)).message,"KYC approval pending");
+  await kyc("approved");
+  await processRefund({ id:"own", payment_id:"a", amount:10000 });
+  assert.equal((await wallet()).locked,true);
+  assert.equal((await request(100,5,409)).message,"Paid course required");
+  assert.equal((await review(held.id,"approve",{},409)).message,"Paid course required");
+  await review(held.id,"reject",{reason:"Course refunded"});
+  await buy(a.user.id,"again");
   await processRefund({ id:"refund2", payment_id:"c", amount:10000 });
   assert.equal((await wallet()).wallet.balancePaise,-500);
   assert.equal((await wallet()).wallet.availablePaise,0);
-  await request(1,4,409);
+  await request(1,5,409);
 });

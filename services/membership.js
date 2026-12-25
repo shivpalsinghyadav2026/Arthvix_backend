@@ -19,9 +19,11 @@ async function requirePurchase(req, res, next) {
   });
 }
 
-function payoutStatus(active, kyc, net) {
+const { kycBlock } = require("./kyc");
+function payoutStatus(active, bank, net) {
   if (!active) return "Course purchase required";
-  if (kyc !== "approved") return "KYC approval required";
+  const blocked = kycBlock(bank);
+  if (blocked) return blocked;
   return net > 0 ? "Eligible for review" : "No available balance";
 }
 

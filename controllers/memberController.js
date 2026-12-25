@@ -450,6 +450,7 @@ exports.updateMemberProfile = async (req, res) => {
 // GET /api/members/bank-details
 // ========================================
 
+const { completeKyc } = require("../services/kyc");
 exports.getMemberBankDetails = async (req, res) => {
   try {
     // Selecting bankDetails together with its children causes a MongoDB path collision.
@@ -474,7 +475,8 @@ exports.getMemberBankDetails = async (req, res) => {
       console.error("Member KYC bank field decryption failed:", decryptError.message);
       bankDetailsWarning = "KYC status is available, but some bank details could not be loaded.";
     }
-    const kycStatus = bank.kycStatus || "not_submitted";
+    const incomplete = bank.kycStatus === "approved" && !completeKyc(bank);
+    const kycStatus = incomplete ? "not_submitted" : bank.kycStatus || "not_submitted";
     const kycMessages = {
       not_submitted: "Please submit your KYC details.",
       pending: "Your KYC is under review by our team.",
@@ -503,7 +505,7 @@ exports.getMemberBankDetails = async (req, res) => {
         panNumber: panNumber,
         upiId: bank.upiId || "",
         passbookPhoto: bank.passbookPhoto || "",
-        kycStatus: bank.kycStatus || "not_submitted",
+        kycStatus,
         kycRejectionReason: bank.kycRejectionReason || "",
         updatedAt: bank.updatedAt || null
       }
@@ -541,8 +543,8 @@ exports.saveMemberBankDetails = async (req, res) => {
     if (
       !kycContactNumber ||
       !accountType ||
-      !bankName ||
-      !accountHolderName ||
+      !bankName?.trim() ||
+      !accountHolderName?.trim() ||
       !accountNumber ||
       !confirmAccountNumber ||
       !ifscCode ||
@@ -749,7 +751,7 @@ exports.reviewMemberKyc = async (req, res) => {
     }
 
     const member = await Member.findById(req.params.memberId)
-      .select("memberId name email bankDetails.kycStatus bankDetails.kycRejectionReason bankDetails.kycReviewedAt bankDetails.updatedAt +bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted");
+      .select("memberId name email bankDetails");
 
     if (!member) {
       return res.status(404).json({ success: false, message: "Member not found" });
@@ -758,6 +760,10 @@ exports.reviewMemberKyc = async (req, res) => {
       return res.status(404).json({ success: false, message: "Member has not submitted KYC" });
     }
 
+    if (status === "approved" && !completeKyc(member.bankDetails)) {
+      return res.status(409).json({ success: false, message: "Complete bank and PAN details are required before approval." });
+    }
+    member.$where = { "bankDetails.updatedAt": member.bankDetails.updatedAt ?? null };
     member.bankDetails.kycStatus = status;
     member.bankDetails.kycRejectionReason = status === "rejected" && typeof reason === "string" ? reason.trim() : "";
     member.bankDetails.kycReviewedAt = new Date();

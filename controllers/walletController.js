@@ -7,7 +7,9 @@ const { encryptBankValue, decryptBankValue } = require("../utils/bankValues");
 
 const pageOf = req => Math.max(1, parseInt(req.query.page, 10) || 1);
 const fields = "_id memberId name amountPaise status createdAt dueAt approvedAt closedAt reference reason lastFour";
-const selectBank = "+bankDetails.accountNumberEncrypted +withdrawalVersion";
+const { kycBlock } = require("../services/kyc");
+const selectBank = "+bankDetails.accountNumberEncrypted +bankDetails.panNumberEncrypted +withdrawalVersion";
+const purchaseRequired = "Paid course required";
 function fail(message, status = 409) {
   throw Object.assign(new Error(message), { publicStatus: status });
 }
@@ -29,11 +31,8 @@ function endpoint(handler) {
 
 async function restriction(m, session) {
   if (m.status !== "active") return "Member inactive";
-  if (m.bankDetails?.kycStatus !== "approved") return "Approved KYC required";
-  if (!m.bankDetails.accountNumberEncrypted || !m.bankDetails.ifscCode || !m.bankDetails.accountHolderName)
-    return "Verified bank details required";
-  if (!await hasPurchase(m._id, "member", { session })) return "Paid course required";
-  return null;
+  if (!await hasPurchase(m._id, "member", { session })) return purchaseRequired;
+  return kycBlock(m.bankDetails);
 }
 
 function destination(m) {
@@ -56,6 +55,7 @@ const transaction = fn => mongoose.connection.transaction(fn, {
 exports.read = endpoint(req => transaction(async session => {
   const m = await Member.findById(req.user._id).select(selectBank).session(session);
   const blocked = await restriction(m, session);
+  if (blocked === purchaseRequired) return { locked: true, blocked };
   return {
     blocked, version: m.withdrawalVersion || 0,
     lastFour: blocked ? null : destination(m).accountNumber.slice(-4),

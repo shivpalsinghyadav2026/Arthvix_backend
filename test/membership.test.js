@@ -48,7 +48,7 @@ test("registration, six levels, paid access, reversals, payout checks and legacy
   assert.equal((await report("income")).totalGenerationIncomePaise, 1000);
   assert.equal((await report("transactions")).data[0].commissionAmountPaise, 1000);
   await Member.updateOne({ _id: a.id }, { "bankDetails.kycStatus": "approved" });
-  assert.equal((await report("income")).payoutStatus, "Eligible for review");
+  assert.equal((await report("income")).payoutStatus, "Complete KYC details required");
   const payouts = await call("/genealogy/admin/payouts", undefined, admin);
   assert.equal(payouts.data.find(row => row.memberId === a.memberId).netAmountPaise, 1000);
   await call("/genealogy/admin/payouts", undefined, token, 403);

@@ -266,6 +266,10 @@ async function processRefund(refundPayload) {
     purchase.refundedAmount = Math.min(Number(purchase.amount), Number(purchase.refundedAmount || 0) + Number(refund.amount));
     purchase.processedRefundIds = [...new Set([...(purchase.processedRefundIds || []), refund.razorpayRefundId])];
     purchase.status = purchase.refundedAmount >= purchase.amount ? "refunded" : "partially_refunded";
+    if (session && purchase.buyerRole === "member" && purchase.status === "refunded") {
+      // A final course refund and a withdrawal must not commit against stale eligibility.
+      await Member.updateOne({ _id: purchase.buyerId }, { $inc: { walletRevision: 1 } }, { session });
+    }
     await purchase.save(session ? { session } : undefined);
     return { purchase, refund, reversalCount, duplicate: false };
   });

@@ -274,13 +274,14 @@ exports.getIncome = async (req, res) => {
 
     const income = calculateIncome(transactions, await currentRates());
     const progress = await levelProgress([root]);
+    const profile = req.user.role === "member" ? await Member.findById(req.user._id).select("bankDetails").lean() : null;
     const wallet = req.user.role === "member" ? (await balances([req.user._id])).get(String(req.user._id)) : null;
     return res.status(200).json({
       levelPlan: progress(root),
       success: true,
       ...income,
       payoutStatus: req.user.role === "admin" ? undefined :
-        payoutStatus(true, root.account.bankDetails?.kycStatus, wallet?.availablePaise ?? income.totalGenerationIncomePaise)
+        payoutStatus(true, profile?.bankDetails, wallet?.availablePaise ?? income.totalGenerationIncomePaise)
     });
   } catch (error) {
     return res.status(500).json({
@@ -625,7 +626,7 @@ exports.getPayoutEligibility = async (req, res) => {
   const ids = await Purchase.distinct("buyerId", { ...activePurchase, buyerRole: "member" });
   const filter = { _id: { $in: ids }, status: "active" };
   const [members, total] = await Promise.all([
-    Member.find(filter).select("name memberId bankDetails.kycStatus").sort({ memberId: 1 })
+    Member.find(filter).select("name memberId bankDetails").sort({ memberId: 1 })
       .skip((page - 1) * limit).limit(limit).lean(),
     Member.countDocuments(filter)
   ]);
@@ -634,7 +635,7 @@ exports.getPayoutEligibility = async (req, res) => {
     const wallet = wallets.get(String(m._id));
     const kyc = m.bankDetails?.kycStatus || "not_submitted";
     return { _id: m._id, memberId: m.memberId, name: m.name, kyc, ...wallet,
-      status: payoutStatus(true, kyc, wallet.availablePaise) };
+      status: payoutStatus(true, m.bankDetails, wallet.availablePaise) };
   });
   res.json({ success: true, page, total, totalPages: Math.ceil(total / limit), data });
 };
